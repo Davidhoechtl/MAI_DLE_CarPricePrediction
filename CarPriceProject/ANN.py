@@ -7,6 +7,8 @@ import numpy as np
 from sklearn.neural_network import MLPRegressor
 from sklearn.pipeline import Pipeline
 from sklearn.metrics import mean_squared_error, r2_score
+import shap
+import matplotlib.pyplot as plt
 
 # === Load and preprocess ===
 ds = load_dataset("VarunKumarGupta2003/Car-Price-Dataset")
@@ -72,3 +74,55 @@ r2 = r2_score(y_test_array, y_pred)
 
 print(f"MLP RMSE: {rmse:.2f}")
 print(f"MLP R^2: {r2:.3f}")
+
+
+# === SHAP Values ===
+print("Calculating SHAP values...")
+
+# 1. Extract steps to access transformed features
+preprocessor_step = mlp_pipeline.named_steps["preprocessor"]
+mlp_model = mlp_pipeline.named_steps["mlp"]
+
+# 2. Transform data to the format the MLP expects (numeric/encoded)
+X_train_trans = preprocessor_step.transform(X_train)
+X_test_trans = preprocessor_step.transform(X_test)
+
+# Convert sparse matrix to dense if necessary (for SHAP compatibility)
+if hasattr(X_train_trans, "toarray"):
+    X_train_trans = X_train_trans.toarray()
+    X_test_trans = X_test_trans.toarray()
+
+# Get feature names created by OneHotEncoder
+feature_names = preprocessor_step.get_feature_names_out()
+
+# 3. Initialize KernelExplainer
+# We use a summary (kmeans) of X_train to speed up the explainer
+# Using 50 clusters as background data
+X_train_summary = shap.kmeans(X_train_trans, 50)
+
+explainer = shap.KernelExplainer(mlp_model.predict, X_train_summary)
+
+# 4. Calculate SHAP values for a subset of test data
+# KernelExplainer is computationally expensive, so we limit to a subset (e.g., 50 samples)
+subset_size = 50
+X_test_subset = X_test_trans[:subset_size]
+shap_values = explainer.shap_values(X_test_subset)
+
+# 5. Plot summary
+plt.figure()
+shap.summary_plot(shap_values, X_test_subset, feature_names=feature_names)
+plt.show()
+
+
+# 6. Print Feature Importance based on SHAP values
+print("\n=== SHAP Feature Importance ===")
+# Calculate mean absolute SHAP value for each feature
+mean_abs_shap = np.abs(shap_values).mean(axis=0)
+
+# Create a DataFrame for better display
+shap_importance_df = pd.DataFrame({
+    "Feature": feature_names,
+    "Mean Abs SHAP": mean_abs_shap
+}).sort_values("Mean Abs SHAP", ascending=False)
+
+print(shap_importance_df)
